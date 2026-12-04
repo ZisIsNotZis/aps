@@ -20,7 +20,7 @@
 
 ## 快速开始
 
-使用交互式 Bash（验收宿主为 WSL Ubuntu）。先准备 Python **3.12+**、Node.js **24** 与 npm，以及 [uv](https://docs.astral.sh/uv/)。下列是标准锁定依赖步骤；首次使用验收复用预配依赖，未测试冷安装。
+在带有 `setsid` 的 Linux 中使用交互式 Bash（验收宿主为 WSL Ubuntu）。先准备 Python **3.12+**、Node.js **24** 与 npm，以及 [uv](https://docs.astral.sh/uv/)。下列是标准锁定依赖步骤；首次使用验收复用预配依赖，未测试冷安装。
 
 ```bash
 git clone https://github.com/ZisIsNotZis/aps.git

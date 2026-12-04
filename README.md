@@ -20,7 +20,7 @@ Model a factory in a typed JSON schema, compile it to constraints, solve it with
 
 ## Quick start
 
-Use an interactive Bash terminal (checked on Ubuntu under WSL). Install prerequisites before launching: Python **3.12+**, Node.js **24** with npm, and [uv](https://docs.astral.sh/uv/). This is the standard locked setup; the first-use check used preprovisioned dependencies, not a cold install.
+Use an interactive Bash terminal on Linux with `setsid` (checked on Ubuntu under WSL). Install prerequisites before launching: Python **3.12+**, Node.js **24** with npm, and [uv](https://docs.astral.sh/uv/). This is the standard locked setup; the first-use check used preprovisioned dependencies, not a cold install.
 
 ```bash
 git clone https://github.com/ZisIsNotZis/aps.git
