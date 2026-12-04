@@ -16,28 +16,25 @@ Model a factory in a typed JSON schema, compile it to constraints, solve it with
   <a href="backend/tests"><img src="https://img.shields.io/badge/tests-Pytest%20%2B%20Playwright-45ba63" alt="Pytest and Playwright"></a>
 </p>
 
-> **Status: closed milestone (2026-09-29).** The workbench reached its goal: a
-> runnable, inspectable prototype with a unified model, multiple solvers, nine
-> scenarios, and a browser UI. Development is paused unless the project's
-> inputs or goals change.
+> **Status: local prototype.** Start with the checked new-order example below. Existing scenarios and solver benchmarks are experimental, not acceptance of their business constraints.
 
 ## Quick start
 
-Prerequisites: Python **3.12+**, Node.js/npm, and [uv](https://docs.astral.sh/uv/) (or your own Python environment). The default backend install includes FastAPI, Pydantic, OR-Tools, Gurobi Python bindings, and PyTorch.
+Use an interactive Bash terminal (checked on Ubuntu under WSL). Install prerequisites before launching: Python **3.12+**, Node.js **24** with npm, and [uv](https://docs.astral.sh/uv/). This is the standard locked setup; the first-use check used preprovisioned dependencies, not a cold install.
 
 ```bash
 git clone https://github.com/ZisIsNotZis/aps.git
 cd aps
-
-cd frontend && npm ci && cd ..
-cd backend && uv sync && cd ..
-
-./run.sh
+(cd frontend && npm ci)
+(cd backend && uv sync --locked)
+bash run.sh
 ```
 
-Open <http://localhost:5173>. The API listens on <http://localhost:8000> and exposes a health check at `/api/health`. Start one side only with `./run.sh -b` (backend) or `./run.sh -f` (frontend).
+Open <http://127.0.0.1:5173>. In **Scenarios**, select **Whole batch: 0 opening blanks**, then **Load Scenario → Run Plan**. The default CP-SAT plan uses one machine: `cut` takes **0–6 min** and produces five blanks; `finish` uses those five blanks at minute 6 and takes **6–17 min**. **ORD-1** completes at **17 min**, with **0 min** lateness. The summary and last Gantt tick both read **17 min**.
 
-Then: pick a built-in scenario, press **Load Scenario**, and press **Run Plan**. The planner shows order outcomes, scheduled blocks, makespan, solver time, and an SVG Gantt chart.
+![Same-machine cut and finish result, with a 17-minute order, summary and Gantt](docs/first-plan.png)
+
+Press **Ctrl+C once in the launch terminal** to close both services. The API health endpoint is <http://127.0.0.1:8000/api/health>. `bash run.sh -b` or `bash run.sh -f` runs only one side. Use distinct `BACKEND_PORT` and `FRONTEND_PORT` if the defaults are occupied. See [first-plan evidence and the preprovisioned setup](docs/first-plan.md).
 
 ## What it can do now
 
@@ -45,7 +42,7 @@ Then: pick a built-in scenario, press **Load Scenario**, and press **Run Plan**.
 - **Typed planning model** — entities, selectors, transformation rules, orders, holding rules, deadlines, release times, and money-based objectives, validated with Pydantic.
 - **Compiler and evaluator** — validates the model, compiles restricted `$` expressions, simulates inventory and resource effects, and scores the result.
 - **Swappable solvers** — list scheduling, OR-Tools CP-SAT, and a fluid/proportional-fairness simulator in-tree, plus optional Gurobi and Timefold plugins behind the same interface.
-- **Nine manufacturing scenarios** — discrete manufacturing, electronics SMT, job shop, assembly line, automotive stamping, furniture, food processing, pharma, and semiconductor.
+- **One checked new-order example and nine legacy scenario templates** — discrete manufacturing, electronics SMT, job shop, assembly line, automotive stamping, furniture, food processing, pharma, and semiconductor.
 - **Small HTTP API** — `GET /api/health`, `GET /api/unified/scenarios`, `GET /api/unified/scenarios/{id}`, `POST /api/unified/plan`, and `POST /api/unified/validate`.
 
 ### Solvers at a glance
@@ -62,7 +59,9 @@ On the project's recorded scenario suite, `greedy`, `cp_sat`, and `fluid` each f
 
 ### Known limits
 
-- The development server is local-only by default; CORS allows local frontend origins.
+- Historical rescheduling is not supported: do not submit completed operations, locked operations, or a freeze fence. The legacy API can ignore these fields.
+- The default API rejects known unsupported per-unit make/consume chains instead of returning an apparently fulfilled plan. Other legacy paths are unverified and may not give meaningful order completion. See the [first-plan scope](docs/first-plan.md#scope).
+- Both development servers are local-only by default.
 - Gurobi needs a valid installation and license. Timefold needs Java 21+, Maven, and its built JAR. Both are optional.
 - Solver output can be heuristic or time-limited. Validate schedules against real capacity, calendars, quality, safety, and business constraints before acting on them.
 - `docs/archive/` contains earlier design notes; [`docs/unified-aps-model.md`](docs/unified-aps-model.md) is the canonical model specification.
@@ -77,7 +76,7 @@ aps/
 │   ├── main.py                  # uvicorn entry point (exports aps.api:app)
 │   ├── aps/unified/             # _schema · _compile · _expr · _evaluate · _solve
 │   │   ├── solvers/             # greedy · cp_sat · fluid · gurobi · timefold
-│   │   └── scenarios/           # nine scenario generators + registry
+│   │   └── scenarios/           # built-in scenario generators + registry
 │   ├── tests/                   # pytest suite (model, compile, solve, API)
 │   └── benchmark_*.py           # solver benchmark drivers and recorded JSON
 ├── frontend/
@@ -97,7 +96,7 @@ flowchart LR
   COMPILER --> SOLVERS["Solver registry<br/>greedy · CP-SAT · fluid · Gurobi · Timefold"]
   SOLVERS --> EVAL["Evaluator<br/>inventory · resources · money"]
   EVAL --> API
-  SCENARIOS["Nine scenario generators"] --> MODEL
+  SCENARIOS["Built-in scenario generators"] --> MODEL
 ```
 
 - `frontend/` — Vue 3 + Vite workbench; `UnifiedPlanner.vue` owns the scenario, model, result, and Gantt views.
@@ -105,7 +104,7 @@ flowchart LR
 - `backend/aps/unified/_solve.py` + `solvers/` — solver registration and dispatch; every plugin implements `solve(CompiledPlan, SolverConfig) -> SolverResult`.
 - `backend/aps/unified/scenarios/` — one generator per scenario plus the registry that lists them.
 - `docs/` — canonical model spec ([`unified-aps-model.md`](docs/unified-aps-model.md)), [design-doc index](docs/design-doc-index.md), benchmark records, and archived notes.
-- `run.sh` — starts the backend (uvicorn, hot reload) and frontend (Vite, HMR) together.
+- `run.sh` — starts the backend (Uvicorn) and frontend (Vite) together on loopback.
 
 ## How to develop
 

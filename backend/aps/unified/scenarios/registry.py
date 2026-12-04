@@ -16,6 +16,7 @@ from aps.unified.scenarios import (
     _job_shop,
     _pharma,
     _semiconductor,
+    _whole_batch,
 )
 
 ScenarioGenerator = Callable[..., PlanningModel]
@@ -39,6 +40,14 @@ _REGISTRY: dict[str, tuple[ScenarioMeta, ScenarioGenerator]] = {
             description=_discrete.SCENARIO_DESCRIPTION,
         ),
         _discrete.generate,
+    ),
+    "whole_batch_no_blanks": (
+        ScenarioMeta(
+            scenario_id="whole_batch_no_blanks",
+            name="Whole batch: 0 opening blanks",
+            description="Cut 5 blanks from steel before finishing. Expected order completion: 17 minutes.",
+        ),
+        _whole_batch.generate,
     ),
     _electronics.SCENARIO_ID: (
         ScenarioMeta(

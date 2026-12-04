@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, onMounted } from "vue";
+import { computed, ref, onMounted, watch } from "vue";
 
 const activeTab = ref("scenarios");
 const now = ref(new Date());
@@ -14,11 +14,16 @@ const nowText = computed(() =>
   })
 );
 const scenarios = ref([]);
-const selectedScenarioId = ref("discrete_manufacturing");
+const selectedScenarioId = ref("whole_batch_no_blanks");
+const loadedScenarioId = ref(null);
+const loadedExample = ref(null);
 const model = ref(null);
 const planResult = ref(null);
 const loading = ref(false);
 const errorText = ref("");
+
+// A result describes a submitted model, not a new scenario or an edited draft.
+watch(model, () => { planResult.value = null; }, { deep: true });
 
 // ── Editing state ──
 
@@ -54,9 +59,12 @@ async function loadScenario() {
   loading.value = true;
   errorText.value = "";
   try {
-    const resp = await fetch(`/api/unified/scenarios/${selectedScenarioId.value}`);
+    const scenarioId = selectedScenarioId.value;
+    const resp = await fetch(`/api/unified/scenarios/${scenarioId}`);
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     model.value = await resp.json();
+    loadedScenarioId.value = scenarioId;
+    loadedExample.value = scenarioId === "whole_batch_no_blanks" ? JSON.stringify(model.value) : null;
     activeTab.value = "model";
   } catch (err) {
     errorText.value = `Failed to load scenario: ${err.message}`;
@@ -70,17 +78,22 @@ async function runPlan() {
   loading.value = true;
   errorText.value = "";
   planResult.value = null;
+  const submitted = JSON.stringify(model.value);
   try {
     const resp = await fetch("/api/unified/plan", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(model.value),
+      body: submitted,
     });
     if (!resp.ok) {
-      const data = await resp.json();
-      throw new Error(data.detail || `HTTP ${resp.status}`);
+      const data = await resp.json().catch(() => null);
+      throw new Error(typeof data?.detail === "string" ? data.detail : `HTTP ${resp.status}`);
     }
-    planResult.value = await resp.json();
+    const result = await resp.json();
+    if (submitted !== JSON.stringify(model.value)) {
+      throw new Error("The model changed while planning. Run Plan again for the current model.");
+    }
+    planResult.value = result;
     activeTab.value = "results";
   } catch (err) {
     errorText.value = `Plan failed: ${err.message}`;
@@ -287,6 +300,19 @@ function updateOrderField(oIdx, field, value) {
   model.value.orders[oIdx][field] = value;
 }
 
+// The ordinary API compiles with 60-second ticks. Limit the minute
+// presentation to the whole-batch example for now.
+const showScheduleMinutes = computed(() =>
+  loadedScenarioId.value === "whole_batch_no_blanks");
+const formatMinutes = minutes => `${minutes} min`;
+const formatScheduleTick = tick => showScheduleMinutes.value ? formatMinutes(tick) : tick;
+
+// Display by start time, not by rule or dependency. Simultaneous blocks
+// retain response order; a source index also gives them distinct row keys.
+const scheduledRows = computed(() => (planResult.value?.scheduled_blocks || [])
+  .map((block, sourceIndex) => ({ block, sourceIndex }))
+  .sort((a, b) => a.block.start_tick - b.block.start_tick || a.sourceIndex - b.sourceIndex));
+
 // ═══════════════════════════════════════════════════════════════════════
 //  GANTT CHART
 // ═══════════════════════════════════════════════════════════════════════
@@ -344,7 +370,9 @@ const ganttXTicks = computed(() => {
   if (!ganttData.value) return [];
   const max = ganttData.value.maxTick;
   const step = Math.max(1, Math.round(max / 10));
-  return Array.from({ length: Math.floor(max / step) + 1 }, (_, i) => i * step);
+  const ticks = Array.from({ length: Math.floor(max / step) + 1 }, (_, i) => i * step);
+  if (showScheduleMinutes.value && ticks.at(-1) !== max) ticks.push(max);
+  return ticks;
 });
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -371,7 +399,7 @@ function selectorRowSummary(s) {
       </div>
     </header>
 
-    <div v-if="errorText" class="error-banner">{{ errorText }}</div>
+    <div v-if="errorText" class="error-banner" role="alert">{{ errorText }}</div>
 
     <!-- ═══════════════════════════════════════════════════════════════════════
          SCENARIO SELECTION
@@ -381,6 +409,7 @@ function selectorRowSummary(s) {
         <h3>Select Scenario</h3>
         <div class="user-greeting">Hello user, it’s {{ nowText }}</div>
       </div>
+      <p>Start with <strong>Whole batch: 0 opening blanks</strong>, the checked new-order example. Other templates are experimental; historical rescheduling is not supported.</p>
       <div class="scenario-grid">
         <div
           v-for="s in scenarios"
@@ -707,6 +736,7 @@ function selectorRowSummary(s) {
          ═══════════════════════════════════════════════════════════════════════ -->
     <section v-if="activeTab === 'results' && planResult" class="unified-section">
       <h3>Plan Results</h3>
+      <p v-if="loadedExample !== JSON.stringify(model)">Experimental result: this is not the checked example. Verify material timing and order completion before relying on it.</p>
       <div class="result-header">
         <div class="result-stat">
           <span class="result-stat-label">Status</span>
@@ -714,7 +744,7 @@ function selectorRowSummary(s) {
         </div>
         <div class="result-stat">
           <span class="result-stat-label">Makespan</span>
-          <span class="result-stat-value">{{ planResult.makespan_s }}s</span>
+          <span class="result-stat-value">{{ showScheduleMinutes ? formatMinutes(planResult.makespan_s / 60) : `${planResult.makespan_s}s` }}</span>
         </div>
         <div class="result-stat">
           <span class="result-stat-label">Blocks</span>
@@ -737,8 +767,8 @@ function selectorRowSummary(s) {
             <tr v-for="o in planResult.order_outcomes" :key="o.order_id">
               <td class="cell-id">{{ o.order_id }}</td>
               <td :class="o.fulfilled ? 'cell-ok' : 'cell-fail'">{{ o.fulfilled ? "Yes" : "No" }}</td>
-              <td>{{ o.completion_tick ?? "N/A" }}</td>
-              <td :class="o.lateness_ticks > 0 ? 'cell-fail' : ''">{{ o.lateness_ticks }}</td>
+              <td>{{ o.completion_tick == null ? "N/A" : formatScheduleTick(o.completion_tick) }}</td>
+              <td :class="o.lateness_ticks > 0 ? 'cell-fail' : ''">{{ formatScheduleTick(o.lateness_ticks) }}</td>
             </tr>
           </tbody>
         </table>
@@ -747,15 +777,16 @@ function selectorRowSummary(s) {
       <details open class="section-details">
         <summary>
           <span class="summary-title">Scheduled Blocks</span>
+          <span class="summary-extra">By start time</span>
           <span class="summary-badge">{{ (planResult.scheduled_blocks || []).length }}</span>
         </summary>
         <table class="result-table">
           <thead><tr><th>Rule</th><th>Start</th><th>End</th><th>Qty</th><th>Equipment</th><th>Consumed</th><th>Produced</th></tr></thead>
           <tbody>
-            <tr v-for="b in planResult.scheduled_blocks" :key="`${b.rule_id}-${b.start_tick}`">
+            <tr v-for="{ block: b, sourceIndex } in scheduledRows" :key="sourceIndex">
               <td class="cell-id">{{ b.rule_id }}</td>
-              <td>{{ b.start_tick }}</td>
-              <td>{{ b.end_tick }}</td>
+              <td>{{ formatScheduleTick(b.start_tick) }}</td>
+              <td>{{ formatScheduleTick(b.end_tick) }}</td>
               <td>{{ b.batch_qty }}</td>
               <td>{{ b.equipment_entity_id }}</td>
               <td class="cell-detail">{{ b.consumed?.map(c => `${c.entity_type}×${c.num}`).join(", ") }}</td>
@@ -768,18 +799,20 @@ function selectorRowSummary(s) {
       <details open class="section-details" v-if="ganttData">
         <summary>
           <span class="summary-title">Gantt Chart</span>
+          <span v-if="showScheduleMinutes" class="summary-extra">Minutes from plan start</span>
           <span class="summary-badge">{{ ganttData.totalBlocks }} blocks</span>
           <span class="summary-extra">{{ ganttData.equipmentList.length }} equipment</span>
         </summary>
         <div class="gantt-container">
-          <svg :width="ganttChartWidth + 160" :height="ganttChartHeight" class="gantt-svg">
+          <svg :width="ganttChartWidth + 160 + (showScheduleMinutes ? 24 : 0)" :height="ganttChartHeight" class="gantt-svg">
             <text v-for="(eq, idx) in ganttData.equipmentList" :key="'label-'+eq" :x="155" :y="ganttEquipmentY(idx)+14" text-anchor="end" class="gantt-label">{{ eq }}</text>
             <line v-for="t in ganttXTicks" :key="'grid-'+t" :x1="ganttBarX({start_tick: t, end_tick: t})+160" :y1="30" :x2="ganttBarX({start_tick: t, end_tick: t})+160" :y2="ganttChartHeight" stroke="#2a2e3a" stroke-width="1" stroke-dasharray="4,4"/>
-            <text v-for="t in ganttXTicks" :key="'tick-'+t" :x="ganttBarX({start_tick: t, end_tick: t})+160" :y="22" text-anchor="middle" class="gantt-tick">{{ formatTick(t) }}</text>
+            <text v-for="t in ganttXTicks" :key="'tick-'+t" :x="ganttBarX({start_tick: t, end_tick: t})+160" :y="22" text-anchor="middle" class="gantt-tick">{{ showScheduleMinutes ? formatMinutes(t) : formatTick(t) }}</text>
             <rect v-for="(eq, idx) in ganttData.equipmentList" :key="'bg-'+eq" :x="160" :y="ganttEquipmentY(idx)-5" :width="ganttChartWidth" height="30" :fill="idx % 2 === 0 ? '#0f172a' : '#1a2332'" rx="3"/>
             <g v-for="(row, rowIdx) in ganttData.rows" :key="'row-'+row.equipmentId">
               <rect v-for="block in row.blocks" :key="block.rule_id+'-'+block.start_tick" :x="ganttBarX(block)+160" :y="ganttEquipmentY(rowIdx)" :width="Math.max(ganttBarWidth(block), 3)" height="20" :fill="ganttData.ruleColors[block.rule_id]" rx="4" class="gantt-bar">
-                <title>{{ block.rule_id }}: qty={{ block.batch_qty }}, {{ block.start_tick }}→{{ block.end_tick }} ({{ formatTick(block.end_tick - block.start_tick) }})</title>
+                <title v-if="showScheduleMinutes">{{ block.rule_id }}: qty={{ block.batch_qty }}, {{ formatMinutes(block.start_tick) }} → {{ formatMinutes(block.end_tick) }} ({{ formatMinutes(block.end_tick - block.start_tick) }})</title>
+                <title v-else>{{ block.rule_id }}: qty={{ block.batch_qty }}, {{ block.start_tick }}→{{ block.end_tick }} ({{ formatTick(block.end_tick - block.start_tick) }})</title>
               </rect>
             </g>
           </svg>

@@ -6,7 +6,7 @@ import logging
 
 from fastapi import APIRouter, HTTPException
 
-from aps.unified._compile import CompileError, compile_model
+from aps.unified._compile import CompileError, CompiledPlan, compile_model
 from aps.unified._schema import PlanningModel  # noqa: TC001
 from aps.unified._solve import SolverResult, solve
 from aps.unified.scenarios.registry import ScenarioMeta, get_scenario, list_scenarios
@@ -14,6 +14,37 @@ from aps.unified.scenarios.registry import ScenarioMeta, get_scenario, list_scen
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/unified")
+
+
+def _check_material_scope(compiled: CompiledPlan) -> None:
+    """Do not send potentially time-dependent per-unit material to aggregate stock accounting."""
+    inputs = [(rule.rule_id, sel.conditions.get("type")) for rule in compiled.rules for _, sel in rule.consume]
+    outputs = [(rule.rule_id, sel.conditions.get("type")) for rule in compiled.rules for _, sel in rule.produce]
+
+    def literal(value: object) -> bool:
+        return isinstance(value, str) and bool(value) and not value.startswith("$")
+
+    matches = sorted({
+        f"{producer} → {consumer} ({produced if literal(produced) and literal(consumed) else 'missing/dynamic type'})"
+        for producer, produced in outputs for consumer, consumed in inputs
+        if not literal(produced) or not literal(consumed) or produced == consumed
+    })
+    if not matches:
+        return  # No per-unit production can feed a per-unit rule input by type.
+
+    from aps.unified.solvers.cp_sat import _whole_batch_chain
+
+    if all(literal(t) for _, t in inputs + outputs) and _whole_batch_chain(compiled):
+        return
+    first = ", ".join(matches[:3]) + (", …" if len(matches) > 3 else "")
+    raise CompileError(
+        f"Unsupported material flow in default CP-SAT: {first}. "
+        "For material produced and consumed by rules, the planner cannot enforce stock at start "
+        "outside a two-step fixed-batch chain: unit type-only material selectors, one unchanged machine, "
+        "one terminal order without opening finished stock or a release time, and no expiry or holding rules. "
+        "No plan was generated. Load Whole batch: 0 opening blanks or revise the model to fit these limits "
+        "without removing real constraints."
+    )
 
 
 @router.post("/plan")
@@ -38,6 +69,7 @@ def plan(model: PlanningModel) -> SolverResult:
 
     try:
         compiled = compile_model(model)
+        _check_material_scope(compiled)
     except CompileError as exc:
         logger.error("Compilation failed: %s", exc)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -92,7 +124,7 @@ def validate(model: PlanningModel) -> dict[str, object]:
         return {"valid": False, "errors": errors}
 
     try:
-        compile_model(model)
+        _check_material_scope(compile_model(model))
     except CompileError as exc:
         logger.warning("Compilation failed during validation: %s", exc)
         return {"valid": False, "errors": [str(exc)]}

@@ -16,25 +16,25 @@
   <a href="backend/tests"><img src="https://img.shields.io/badge/tests-Pytest%20%2B%20Playwright-45ba63" alt="Pytest 与 Playwright"></a>
 </p>
 
-> **状态：已收口（里程碑，2026-09-29）。** 工作台已达成目标：一个可运行、可检查的原型，包含统一模型、多种求解器、九个场景和浏览器界面。除非项目输入或目标变化，开发暂告一段落。
+> **状态：本地原型。** 请从下方已验证的新单示例开始。既有模板及求解器基准属于实验记录，不代表业务约束已经验收。
 
 ## 快速开始
 
-依赖：Python **3.12+**、Node.js/npm，以及 [uv](https://docs.astral.sh/uv/)（也可以使用自己的 Python 环境）。默认后端安装包含 FastAPI、Pydantic、OR-Tools、Gurobi Python bindings 和 PyTorch。
+使用交互式 Bash（验收宿主为 WSL Ubuntu）。先准备 Python **3.12+**、Node.js **24** 与 npm，以及 [uv](https://docs.astral.sh/uv/)。下列是标准锁定依赖步骤；首次使用验收复用预配依赖，未测试冷安装。
 
 ```bash
 git clone https://github.com/ZisIsNotZis/aps.git
 cd aps
-
-cd frontend && npm ci && cd ..
-cd backend && uv sync && cd ..
-
-./run.sh
+(cd frontend && npm ci)
+(cd backend && uv sync --locked)
+bash run.sh
 ```
 
-打开 <http://localhost:5173>。API 监听 <http://localhost:8000>，健康检查位于 `/api/health`。也可以用 `./run.sh -b` 只启动后端，或用 `./run.sh -f` 只启动前端。
+打开 <http://127.0.0.1:5173>。在 **Scenarios** 选 **Whole batch: 0 opening blanks**，点 **Load Scenario → Run Plan**。默认 CP-SAT 在同一台设备先 `cut`（**0–6 分钟**）生产 5 件毛坯，再于第 6 分钟用这 5 件毛坯开始 `finish`（**6–17 分钟**）。**ORD-1** 在 **17 分钟**完工、迟交 **0 分钟**；摘要和甘特末刻度都显示 **17 min**。
 
-接着：选择一个内置场景，点击 **Load Scenario**，再点击 **Run Plan**。界面会展示订单结果、已排计划块、总工期、求解时间和 SVG 甘特图。
+![同一设备上的切削及精加工；订单、摘要和甘特均为 17 分钟](docs/first-plan.png)
+
+试用结束时，在启动终端按一次 **Ctrl+C**，关闭两个服务。API 健康检查在 <http://127.0.0.1:8000/api/health>。`bash run.sh -b` 或 `bash run.sh -f` 只启动一侧；如默认端口已占用，可设置不同的 `BACKEND_PORT` 和 `FRONTEND_PORT`。[验收证据和预配环境用法](docs/first-plan.md)（英文）。
 
 ## 现在能做什么
 
@@ -42,7 +42,7 @@ cd backend && uv sync && cd ..
 - **类型化计划模型**——实体、选择器、转换规则、订单、库存持有规则、截止时间、释放时间和货币目标，全部通过 Pydantic 校验。
 - **编译器与评估器**——校验模型、编译受限 `$` 表达式、模拟库存与资源影响，并对结果打分。
 - **可替换求解器**——内置列表排程、OR-Tools CP-SAT 和 fluid 比例公平模拟，另有同一接口下的可选 Gurobi 与 Timefold 插件。
-- **九个制造场景**——离散制造、电子 SMT、作业车间、装配线、汽车冲压、家具、食品加工、制药和半导体。
+- **一个已验证的新单示例和九个旧模板**——离散制造、电子 SMT、作业车间、装配线、汽车冲压、家具、食品加工、制药和半导体。
 - **精简 HTTP API**——`GET /api/health`、`GET /api/unified/scenarios`、`GET /api/unified/scenarios/{id}`、`POST /api/unified/plan` 与 `POST /api/unified/validate`。
 
 ### 求解器速览
@@ -59,7 +59,9 @@ cd backend && uv sync && cd ..
 
 ### 已知限制
 
-- 开发服务器默认只面向本地；CORS 仅允许本地前端来源。
+- 不支持历史重排：不要提交已完工工序、锁定工序或冻结区；旧 API 可能忽略这些字段。
+- 默认 API 会拒绝已知不支持的逐件产耗链，而不是返回貌似履约的结果。其它旧路径未验收，可能没有有意义的履约时间。参见[适用范围](docs/first-plan.md#scope)。
+- 两个开发服务默认只监听回环。
 - Gurobi 需要有效安装和许可证；Timefold 需要 Java 21+、Maven 和构建好的 JAR。两者都是可选项。
 - 求解结果可能是启发式或受时间限制的。投入实际使用前，请按真实产能、日历、质量、安全和业务约束复核排程。
 - `docs/archive/` 存放早期设计笔记；[`docs/unified-aps-model.md`](docs/unified-aps-model.md) 是模型语义的唯一权威说明。
@@ -94,7 +96,7 @@ flowchart LR
   COMPILER --> SOLVERS["求解器注册表<br/>greedy · CP-SAT · fluid · Gurobi · Timefold"]
   SOLVERS --> EVAL["评估器<br/>库存 · 资源 · 货币目标"]
   EVAL --> API
-  SCENARIOS["九个场景生成器"] --> MODEL
+  SCENARIOS["内置场景生成器"] --> MODEL
 ```
 
 - `frontend/`——Vue 3 + Vite 工作台；`UnifiedPlanner.vue` 负责场景、模型、结果和甘特图视图。

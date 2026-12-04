@@ -4,7 +4,7 @@ Usage::
 
     from aps.unified._solve import solve, SolverResult, SolverConfig
 
-    result = solve(plan)                         # uses default (greedy)
+    result = solve(plan)                         # uses default (cp_sat)
     result = solve(plan, SolverConfig(solver="greedy"))
 """
 
@@ -37,7 +37,7 @@ def solve(
     """Solve the compiled planning problem.
 
     Dispatches to the solver named in *config*.  When *config* is
-    ``None`` a default :class:`SolverConfig` with ``solver="greedy"``
+    ``None`` a default :class:`SolverConfig` with ``solver="cp_sat"``
     is used so that existing callers continue to work unchanged.
 
     Args:
@@ -51,7 +51,6 @@ def solve(
     # Importing solvers.greedy triggers its _SOLVERS["greedy"] registration.
     import aps.unified.solvers.cp_sat
     import aps.unified.solvers.greedy
-    import aps.unified.solvers.fluid  # noqa: F401 — registers "fluid" plugin
     # Optional solvers (may need extra dependencies)
     try:
         import aps.unified.solvers.gurobi  # noqa: F401 — needs gurobipy
@@ -65,6 +64,8 @@ def solve(
 
     if config is None:
         config = SolverConfig(horizon_ticks=plan.horizon_ticks)
+    if config.solver == "fluid":  # type: ignore[union-attr]
+        import aps.unified.solvers.fluid  # noqa: F401 — registers "fluid" plugin
     if config.objective_expression is None:  # type: ignore[union-attr]
         config.objective_expression = plan.objective_expression  # type: ignore[union-attr]
 

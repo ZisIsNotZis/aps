@@ -29,6 +29,7 @@ from aps.unified._evaluate import (
     log_solver_result,
 )
 from aps.unified._types import (
+    EntitySnapshot,
     OrderOutcome,
     ScheduledBlock,
     SolverResult,
@@ -41,6 +42,49 @@ if TYPE_CHECKING:
     from aps.unified.solvers import SolverConfig
 
 logger = logging.getLogger(__name__)
+
+
+def _whole_batch_chain(plan: CompiledPlan) -> dict[str, tuple[str, str]]:
+    """Recognize only a two-step fixed-lot chain on one unchanged machine."""
+    if len(plan.rules) != 2 or len(plan.orders) != 1 or plan.holding_rules:
+        return {}
+    order = plan.orders[0]
+    if order.release_tick is not None or len(order.consume) != 1:
+        return {}
+    demand = order.consume[0][1]
+    if set(demand.conditions) != {"type"} or demand.num <= 0 or demand.num != int(demand.num):
+        return {}
+    flows = {}
+    equipment = set()
+    for rule in plan.rules:
+        if (not 0 < rule.batch_min == rule.batch_max or
+                rule.duration_batch_ticks + rule.batch_min * rule.duration_ticks <= 0 or
+                any(len(group) != 1 for group in
+                    (rule.consume, rule.produce, rule.consume_batch, rule.produce_batch))):
+            return {}
+        inp, out, reserve, release = (group[0][1] for group in
+                                      (rule.consume, rule.produce, rule.consume_batch, rule.produce_batch))
+        if any(set(sel.conditions) != {"type"} or not isinstance(sel.conditions["type"], str)
+               for sel in (inp, out)) or any(sel.num != 1 for sel in (inp, out, reserve, release)):
+            return {}
+        t = reserve.conditions.get("type")
+        machines = plan.initial_entities.get(t, ()) if isinstance(t, str) else ()
+        if (len(machines) != 1 or dict(release.conditions) != dict(machines[0].fields) or
+                any(machines[0].fields.get(k) != v for k, v in reserve.conditions.items())):
+            return {}
+        equipment.add(t)
+        flows[rule.rule_id] = (inp.conditions["type"], out.conditions["type"])
+    if len(flows) != 2 or len(equipment) != 1:
+        return {}
+    first, second = sorted(flows.values(), key=lambda flow: flow[1] == demand.conditions["type"])
+    raw, intermediate = first
+    terminal = second[1]
+    if (intermediate != second[0] or terminal != demand.conditions["type"] or
+            len({raw, intermediate, terminal, *equipment}) != 4 or
+            set(plan.initial_entities) - {raw, intermediate, *equipment} or
+            any("expiry" in e.fields for pool in plan.initial_entities.values() for e in pool)):
+        return {}
+    return flows
 
 
 def solve_cp_sat(
@@ -119,6 +163,30 @@ def solve_cp_sat(
             continue
         total = sum(coeff * var for coeff, var in factors)
         model.Add(init + total >= 0)
+
+    flows = _whole_batch_chain(plan)
+    if flows:
+        # Fixed lots yield constant reservoir changes, active only for present slots.
+        # At a shared tick, adding the nonnegative receipts before the debits is
+        # equivalent to requiring the resulting inventory to be nonnegative.
+        consumed_types = {inp for inp, _ in flows.values()}
+        batch_sizes = {rule.rule_id: rule.batch_min for rule in plan.rules}
+        for material in sorted(consumed_types):
+            times, changes, active = [], [], []
+            for _, rule_id, _, present, start, end, _ in slot_data:
+                inp, out = flows[rule_id]
+                if out == material:
+                    times.append(end)
+                    changes.append(batch_sizes[rule_id])
+                    active.append(present)
+                if inp == material:
+                    times.append(start)
+                    changes.append(-batch_sizes[rule_id])
+                    active.append(present)
+            model.add_reservoir_constraint_with_active(
+                times, changes, active, -initial_counts.get(material, 0),
+                sum(change for change in changes if change > 0),
+            )
 
     # ── Expiry constraints ───────────────────────────────────────────────
     # For each entity type with expiry, sum of consumption before expiry tick
@@ -231,22 +299,28 @@ def solve_cp_sat(
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = config.time_limit_s
     curve_cb = CurveCallback()
-    status = solver.SolveWithSolutionCallback(model, curve_cb)
+    status = solver.solve(model, curve_cb)
 
     # ── Extract solution ────────────────────────────────────────────────
     scheduled_blocks: list[ScheduledBlock] = []
     if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         for solver_eq_id, rule_id, _slot, p_var, s_var, e_var, b_var in slot_data:
             if solver.Value(p_var):
+                qty = solver.Value(b_var)
+                consumed, produced = [], []
+                if flows:
+                    inp, out = flows[rule_id]
+                    consumed = [EntitySnapshot(inp, qty, {"type": inp})]
+                    produced = [EntitySnapshot(out, qty, {"type": out})]
                 scheduled_blocks.append(
                     ScheduledBlock(
                         rule_id=rule_id,
                         start_tick=solver.Value(s_var),
                         end_tick=solver.Value(e_var),
-                        batch_qty=solver.Value(b_var),
+                        batch_qty=qty,
                         equipment_entity_id=solver_eq_id,
-                        consumed=[],
-                        produced=[],
+                        consumed=consumed,
+                        produced=produced,
                     )
                 )
     else:
@@ -256,7 +330,23 @@ def solve_cp_sat(
 
     # ── Compute order outcomes via shared evaluation ─────────────────────
 
-    order_outcomes, max_end_tick, _, _ = _evaluate_fulfillment(plan, scheduled_blocks)
+    if flows:
+        # This chain has one terminal order: no opening stock or downstream use
+        # of its output. Completion is when enough units actually leave a block.
+        order = plan.orders[0]
+        demand = order.consume[0][1]
+        remaining, completion = demand.num, None
+        for block in sorted(scheduled_blocks, key=lambda block: block.end_tick):
+            remaining -= sum(s.num for s in block.produced if s.fields == demand.conditions)
+            if remaining <= 0:
+                completion = block.end_tick
+                break
+        max_end_tick = max((b.end_tick for b in scheduled_blocks), default=0)
+        late_tick = completion if completion is not None else max_end_tick
+        lateness = max(0, late_tick - order.deadline_ticks) if order.deadline_ticks is not None else 0
+        order_outcomes = [OrderOutcome(order.order_id, completion is not None, completion, lateness)]
+    else:
+        order_outcomes, max_end_tick, _, _ = _evaluate_fulfillment(plan, scheduled_blocks)
 
     log_solver_result("CP-SAT", scheduled_blocks, order_outcomes, max_end_tick, solver_time_s)
 
