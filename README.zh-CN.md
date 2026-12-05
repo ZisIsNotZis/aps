@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" alt="AGPL-3.0-only"></a>
-  <a href="backend/pyproject.toml"><img src="https://img.shields.io/badge/Python-%E2%89%A53.12-3776AB?logo=python&logoColor=white" alt="Python 3.12+"></a>
+  <a href="backend/cpu/pyproject.toml"><img src="https://img.shields.io/badge/Workbench%20Python-3.13-3776AB?logo=python&logoColor=white" alt="工作台 Python 3.13"></a>
   <a href="frontend/package.json"><img src="https://img.shields.io/badge/Vue%203%20%2B%20Vite-42b883?logo=vuedotjs&logoColor=white" alt="Vue 3 与 Vite"></a>
   <a href="backend/tests"><img src="https://img.shields.io/badge/tests-Pytest%20%2B%20Playwright-45ba63" alt="Pytest 与 Playwright"></a>
 </p>
@@ -20,21 +20,21 @@
 
 ## 快速开始
 
-在带有 `setsid` 的 Linux 中使用交互式 Bash（验收宿主为 WSL Ubuntu）。先准备 Python **3.12+**、Node.js **24** 与 npm，以及 [uv](https://docs.astral.sh/uv/)。下列是标准锁定依赖步骤；首次使用验收复用预配依赖，未测试冷安装。
+在 **x86-64 Linux** 上使用带 `setsid` 的交互式 Bash。先准备 **CPython 3.13.18**、**Node.js 24**（含 npm）和 [uv](https://docs.astral.sh/uv/)。下方首单流程使用独立 CPU 锁，不安装 PyTorch、CUDA 或 Gurobi。
 
 ```bash
 git clone https://github.com/ZisIsNotZis/aps.git
 cd aps
 (cd frontend && npm ci)
-(cd backend && uv sync --locked)
-bash run.sh
+(cd backend/cpu && uv sync --locked --python 3.13.18 --no-python-downloads)
+APS_PYTHON="$PWD/backend/cpu/.venv/bin/python" bash run.sh
 ```
 
 打开 <http://127.0.0.1:5173>。在 **Scenarios** 选 **Whole batch: 0 opening blanks**，点 **Load Scenario → Run Plan**。默认 CP-SAT 在同一台设备先 `cut`（**0–6 分钟**）生产 5 件毛坯，再于第 6 分钟用这 5 件毛坯开始 `finish`（**6–17 分钟**）。**ORD-1** 在 **17 分钟**完工、迟交 **0 分钟**；摘要和甘特末刻度都显示 **17 min**。
 
 ![同一设备上的切削及精加工；订单、摘要和甘特均为 17 分钟](docs/first-plan.png)
 
-试用结束时，在启动终端按一次 **Ctrl+C**，关闭两个服务。API 健康检查在 <http://127.0.0.1:8000/api/health>。`bash run.sh -b` 或 `bash run.sh -f` 只启动一侧；如默认端口已占用，可设置不同的 `BACKEND_PORT` 和 `FRONTEND_PORT`。[验收证据和预配环境用法](docs/first-plan.md)（英文）。
+试用结束时，在启动终端按一次 **Ctrl+C**，关闭两个服务。API 健康检查在 <http://127.0.0.1:8000/api/health>。`bash run.sh -b` 或 `bash run.sh -f` 只启动一侧；如默认端口已占用，可设置不同的 `BACKEND_PORT` 和 `FRONTEND_PORT`。[实测安装环境、Python 3.15 限制与实验求解器说明](docs/first-plan.md#installation-and-locks)（英文）。
 
 ## 现在能做什么
 

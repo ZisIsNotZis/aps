@@ -11,7 +11,7 @@ Model a factory in a typed JSON schema, compile it to constraints, solve it with
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" alt="AGPL-3.0-only"></a>
-  <a href="backend/pyproject.toml"><img src="https://img.shields.io/badge/Python-%E2%89%A53.12-3776AB?logo=python&logoColor=white" alt="Python 3.12+"></a>
+  <a href="backend/cpu/pyproject.toml"><img src="https://img.shields.io/badge/Workbench%20Python-3.13-3776AB?logo=python&logoColor=white" alt="Workbench Python 3.13"></a>
   <a href="frontend/package.json"><img src="https://img.shields.io/badge/Vue%203%20%2B%20Vite-42b883?logo=vuedotjs&logoColor=white" alt="Vue 3 and Vite"></a>
   <a href="backend/tests"><img src="https://img.shields.io/badge/tests-Pytest%20%2B%20Playwright-45ba63" alt="Pytest and Playwright"></a>
 </p>
@@ -20,21 +20,21 @@ Model a factory in a typed JSON schema, compile it to constraints, solve it with
 
 ## Quick start
 
-Use an interactive Bash terminal on Linux with `setsid` (checked on Ubuntu under WSL). Install prerequisites before launching: Python **3.12+**, Node.js **24** with npm, and [uv](https://docs.astral.sh/uv/). This is the standard locked setup; the first-use check used preprovisioned dependencies, not a cold install.
+Use interactive Bash with `setsid` on **x86-64 Linux**. Prepare **CPython 3.13.18**, **Node.js 24** with npm, and [uv](https://docs.astral.sh/uv/). The first-order setup below uses a separate CPU lock: no PyTorch, CUDA or Gurobi packages.
 
 ```bash
 git clone https://github.com/ZisIsNotZis/aps.git
 cd aps
 (cd frontend && npm ci)
-(cd backend && uv sync --locked)
-bash run.sh
+(cd backend/cpu && uv sync --locked --python 3.13.18 --no-python-downloads)
+APS_PYTHON="$PWD/backend/cpu/.venv/bin/python" bash run.sh
 ```
 
 Open <http://127.0.0.1:5173>. In **Scenarios**, select **Whole batch: 0 opening blanks**, then **Load Scenario → Run Plan**. The default CP-SAT plan uses one machine: `cut` takes **0–6 min** and produces five blanks; `finish` uses those five blanks at minute 6 and takes **6–17 min**. **ORD-1** completes at **17 min**, with **0 min** lateness. The summary and last Gantt tick both read **17 min**.
 
 ![Same-machine cut and finish result, with a 17-minute order, summary and Gantt](docs/first-plan.png)
 
-Press **Ctrl+C once in the launch terminal** to close both services. The API health endpoint is <http://127.0.0.1:8000/api/health>. `bash run.sh -b` or `bash run.sh -f` runs only one side. Use distinct `BACKEND_PORT` and `FRONTEND_PORT` if the defaults are occupied. See [first-plan evidence and the preprovisioned setup](docs/first-plan.md).
+Press **Ctrl+C once in the launch terminal** to close both services. The API health endpoint is <http://127.0.0.1:8000/api/health>. `bash run.sh -b` or `bash run.sh -f` runs only one side. Use distinct `BACKEND_PORT` and `FRONTEND_PORT` if the defaults are occupied. See the [tested install environment, Python 3.15 limitation, and experimental solver setup](docs/first-plan.md#installation-and-locks).
 
 ## What it can do now
 
@@ -108,7 +108,7 @@ flowchart LR
 
 ## How to develop
 
-Backend checks:
+Backend development checks use the separate full solver project below, not the CPU quick-start environment. See [installation and locks](docs/first-plan.md#installation-and-locks).
 
 ```bash
 cd backend

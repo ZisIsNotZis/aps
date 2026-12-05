@@ -1,0 +1,22 @@
+# Standalone environment for the local CP-SAT workbench.
+# The parent project and its lock retain the experimental solver dependencies.
+[project]
+name = "aps-cpu-runtime"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "fastapi==0.139.0",
+    "pydantic==2.13.4",
+    "uvicorn==0.51.0",
+    "ortools==9.15.6755",
+]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+required-environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true
