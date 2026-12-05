@@ -30,6 +30,14 @@ cd aps
 APS_PYTHON="$PWD/backend/cpu/.venv/bin/python" bash run.sh
 ```
 
+**已设置 `UV_DEFAULT_INDEX`？** CPU 锁使用公开 PyPI。不同的默认索引可能让 `uv sync --locked` 提示锁文件需要更新。如果网络策略允许访问公开 PyPI，在仓库根目录用下列命令替换上面的 CPU 同步命令：
+
+```bash
+(cd backend/cpu && env -u UV_DEFAULT_INDEX uv sync --locked --python 3.13.18 --no-python-downloads)
+```
+
+这只对该命令取消 `UV_DEFAULT_INDEX`，其他 uv 设置仍生效。如果环境要求使用受管索引，请保留该策略并联系管理员获取获准的 CPU 安装方案。不要为绕过此错误而重新生成锁文件。
+
 打开 <http://127.0.0.1:5173>。在 **Scenarios** 选 **Whole batch: 0 opening blanks**，点 **Load Scenario → Run Plan**。默认 CP-SAT 在同一台设备先 `cut`（**0–6 分钟**）生产 5 件毛坯，再于第 6 分钟用这 5 件毛坯开始 `finish`（**6–17 分钟**）。**ORD-1** 在 **17 分钟**完工、迟交 **0 分钟**；摘要和甘特末刻度都显示 **17 min**。
 
 ![同一设备上的切削及精加工；订单、摘要和甘特均为 17 分钟](docs/first-plan.png)

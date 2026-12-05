@@ -14,6 +14,18 @@ Both operations use the same machine, with no overlap. The workbench screenshot 
 
 The README installs into `backend/cpu/.venv`, independently of `backend/.venv`. The [CPU manifest](../backend/cpu/pyproject.toml) and [lock](../backend/cpu/uv.lock) target CPython 3.13 on x86-64 Linux. The tested combination is **CPython 3.13.18, uv 0.13.9, Node.js 24.22.3 and npm 12.2.3 on x86-64 Ubuntu (27.04 development userspace, glibc 2.44) under WSL 2**. The Python and Node tooling were already available; the package installs used initial empty uv/npm caches, a new virtual environment, and no `node_modules`. The backend installed 21 locked distributions from public PyPI, with CP-SAT and no PyTorch, CUDA or Gurobi. `npm ci` uses the unchanged frontend lock (tarballs from `registry.npmmirror.com`). Under WSL, use Node and npm installed inside Linux; a Windows `npm` on the WSL `PATH` may report a successful `npm ci` but install Windows native bindings that Linux Vite cannot load. Check `command -v node npm` if needed. Other Python versions and platforms are not covered by this check.
 
+### If uv says the CPU lockfile needs updating
+
+The CPU lock records public PyPI as its package source (`pypi.org`, with distributions on `files.pythonhosted.org`). A conflicting `UV_DEFAULT_INDEX` can cause this error even with the tested Python and uv versions. If public PyPI access is allowed, retry from the repository root with:
+
+```bash
+(cd backend/cpu && env -u UV_DEFAULT_INDEX uv sync --locked --python 3.13.18 --no-python-downloads)
+```
+
+This changes only that process's `UV_DEFAULT_INDEX`. It does not ignore uv configuration files, other index settings, or offline mode, and it does not change the lock. If the command still fails, check for other index overrides. If a managed index is required, ask your administrator for an approved CPU setup rather than removing the policy or regenerating the lock.
+
+### Full experimental environment
+
 The original `backend/pyproject.toml` and `backend/uv.lock` are unchanged. Running `uv sync --locked` directly in `backend` selects that full experimental environment (Tsinghua PyPI mirror), including PyTorch and Gurobi; on Linux it can pull in CUDA packages. **Do not use Python 3.15 for either setup.** The CPU profile requires 3.13; the full lock rejected CPython 3.15.2 because `gurobipy==13.0.2` has no matching wheel. The full solver setup and licensing are not part of the first-order check.
 
 ## Using compatible preprovisioned dependencies

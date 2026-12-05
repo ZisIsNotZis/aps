@@ -30,6 +30,14 @@ cd aps
 APS_PYTHON="$PWD/backend/cpu/.venv/bin/python" bash run.sh
 ```
 
+**Already have `UV_DEFAULT_INDEX` set?** The CPU lock uses public PyPI. A different default index can make `uv sync --locked` report that the lockfile needs updating. If your network policy allows public PyPI, replace the CPU sync line above with this one (run it from the repo root):
+
+```bash
+(cd backend/cpu && env -u UV_DEFAULT_INDEX uv sync --locked --python 3.13.18 --no-python-downloads)
+```
+
+This unsets only `UV_DEFAULT_INDEX` for that command; other uv settings still apply. If your environment requires a managed index, keep that policy and ask your administrator for an approved CPU setup. Do not regenerate the lock to work around this error.
+
 Open <http://127.0.0.1:5173>. In **Scenarios**, select **Whole batch: 0 opening blanks**, then **Load Scenario → Run Plan**. The default CP-SAT plan uses one machine: `cut` takes **0–6 min** and produces five blanks; `finish` uses those five blanks at minute 6 and takes **6–17 min**. **ORD-1** completes at **17 min**, with **0 min** lateness. The summary and last Gantt tick both read **17 min**.
 
 ![Same-machine cut and finish result, with a 17-minute order, summary and Gantt](docs/first-plan.png)
